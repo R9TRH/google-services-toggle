@@ -1,5 +1,5 @@
 #!/system/bin/sh
-ui_print "- Google Services Toggle v2.1"
+ui_print "- Google Services Toggle v2.2.1"
 ui_print "- Open the WebUI, run Discover, save a selection, then disable."
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/gtoggle.sh" 0 0 0755

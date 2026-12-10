@@ -234,13 +234,18 @@ function saveSelection() {
     .filter(p => PKG_RE.test(p));
   setBusy(true);
   document.getElementById("out").textContent = t("working");
-  // set_extra restores packages the module had disabled but you unchecked.
-  // reapply then disables the new selection if Google services are currently disabled.
-  run(CMD + " set_extra " + picked.join(" ") + " ; " + CMD + " reapply", (code, out, err) => {
-    const msg = t("saved").replace("{n}", picked.length);
+  // "&&": reapply runs only if the save succeeded, and the exit code of a
+  // failed save is what the UI reports.
+  run(CMD + " set_extra " + picked.join(" ") + " && " + CMD + " reapply", (code, out, err) => {
     const detail = out || err;
-    document.getElementById("out").textContent = msg + (detail ? "\n" + detail : "");
-    if (code === 0) hasSel = true;
+    if (code === 0) {
+      hasSel = true;
+      document.getElementById("out").textContent =
+        t("saved").replace("{n}", picked.length) + (detail ? "\n" + detail : "");
+    } else {
+      hasSel = false;
+      document.getElementById("out").textContent = detail || t("error") + " " + code;
+    }
     setBusy(false);
     refresh();
   });

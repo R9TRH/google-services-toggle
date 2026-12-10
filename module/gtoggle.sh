@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# Google Services Toggle core logic (v2.2)
+# Google Services Toggle core logic (v2.2.1)
 #
 # Ownership model: this module only changes packages IT disabled.
-#   touched.txt  packages this module disabled (they were enabled before).
-#   Packages the user had already disabled are never touched, and never
-#   re-enabled by restore or uninstall.
+#   touched.txt  packages this module disabled. Restore and uninstall re-enable only these.
+#   format       state layout marker, created on first run. Its absence marks a legacy v2.1 install.
+# Packages the user had already disabled are never touched.
 #
 # Usage: gtoggle.sh {status|has_selection|discover|set_extra PKG...|off|on|reapply}
 
@@ -12,11 +12,13 @@ MODDIR=${0%/*}
 STATE_DIR=/data/adb/google_services_toggle
 DISABLED_FLAG=$STATE_DIR/disabled      # module is in "disabled" mode
 TOUCHED=$STATE_DIR/touched.txt         # packages this module disabled
-SELECTED=$STATE_DIR/selected           # Discover selection was saved
+FORMAT=$STATE_DIR/format               # state layout version marker
+SELECTED=$STATE_DIR/selected           # a Discover selection was saved
 EXTRA=$STATE_DIR/extra.txt
 EXCLUDE=$MODDIR/exclude.txt
 LOG=$STATE_DIR/log.txt
 CORE="com.google.android.gsf com.google.android.gms"
+FORMAT_VERSION=2
 FAIL=0
 
 mkdir -p "$STATE_DIR"
@@ -70,9 +72,8 @@ restore_one() {
   fi
 }
 
-# v2.1 had no ownership record. Upgrade it once: selected packages that are
-# currently disabled are assumed to be ours. Logs to file only, so command
-# output stays clean for the WebUI and the app.
+# Legacy v2.1 upgrade: selected packages that are currently disabled are assumed
+# to be ours. Logs to file only, so command output stays clean for the WebUI.
 migrate() {
   : > "$TOUCHED"
   DIS=$(disabled_now)
@@ -82,6 +83,19 @@ migrate() {
     fi
   done
   echo "$(date '+%Y-%m-%d %H:%M:%S') Migrated ownership record from v2.1" >> "$LOG"
+}
+
+# Runs before every command. A fresh install gets an empty ownership file right away,
+# so an empty or all-pre-disabled selection can never be mistaken for a legacy install.
+init_state() {
+  [ -f "$FORMAT" ] && return 0
+  if [ -f "$DISABLED_FLAG" ] && [ ! -f "$TOUCHED" ]; then
+    migrate
+  elif [ ! -f "$TOUCHED" ]; then
+    : > "$TOUCHED"
+  fi
+  echo "$FORMAT_VERSION" > "$FORMAT"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') Initialized state format $FORMAT_VERSION" >> "$LOG"
 }
 
 disable_all() {
@@ -99,11 +113,17 @@ disable_all() {
     installed "$pkg" || continue
     # Already disabled before the module ran: leave it alone
     echo "$ENABLED" | grep -qx -F "$pkg" || continue
-    if pm disable-user --user 0 "$pkg" >/dev/null 2>&1 \
-       && disabled_now | grep -qx -F "$pkg"; then
-      am force-stop "$pkg" >/dev/null 2>&1
+    if pm disable-user --user 0 "$pkg" >/dev/null 2>&1; then
+      # Record ownership immediately, before any verification, so a later
+      # check failure can never leave a disabled package unrecorded.
       add_touched "$pkg"
-      log "disabled $pkg"
+      am force-stop "$pkg" >/dev/null 2>&1
+      if disabled_now | grep -qx -F "$pkg"; then
+        log "disabled $pkg"
+      else
+        FAIL=$((FAIL + 1))
+        log "UNVERIFIED $pkg (recorded, will be restored on Enable). Tap Disable again."
+      fi
     else
       FAIL=$((FAIL + 1))
       log "FAILED to disable $pkg"
@@ -111,7 +131,7 @@ disable_all() {
   done
   touch "$DISABLED_FLAG"
   if [ "$FAIL" -gt 0 ]; then
-    log "Finished with $FAIL failure(s). Tap Disable again to retry."
+    log "Finished with $FAIL problem(s). Tap Disable again to retry."
     return 1
   fi
   log "Google services DISABLED"
@@ -187,10 +207,7 @@ set_extra() {
   if [ "$FAIL" -gt 0 ]; then return 1; fi
 }
 
-# Upgrade from v2.1 on the first run
-if [ -f "$DISABLED_FLAG" ] && [ ! -f "$TOUCHED" ]; then
-  migrate
-fi
+init_state
 
 case "$1" in
   status)        status ;;
