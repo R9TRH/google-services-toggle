@@ -1,24 +1,23 @@
 #!/system/bin/sh
-# Core logic.
-# Usage: gtoggle.sh COMMAND
-#   status          print enabled | disabled
-#   has_selection   print yes | no (a saved Discover selection exists)
-#   discover        list Google-related packages not on the safe list
-#   set_extra PKG.. save the selection (replaces the previous one)
-#   off             disable selected packages (requires a saved selection)
-#   on              enable GSF and GMS first, then the selected packages
-#   reapply         if disabled, disable again (runs at boot)
+# Google Services Toggle core logic (v2.2)
+#
+# Ownership model: this module only changes packages IT disabled.
+#   touched.txt  packages this module disabled (they were enabled before).
+#   Packages the user had already disabled are never touched, and never
+#   re-enabled by restore or uninstall.
+#
+# Usage: gtoggle.sh {status|has_selection|discover|set_extra PKG...|off|on|reapply}
 
 MODDIR=${0%/*}
 STATE_DIR=/data/adb/google_services_toggle
-STATE_FILE=$STATE_DIR/disabled
-SELECTED=$STATE_DIR/selected
+DISABLED_FLAG=$STATE_DIR/disabled      # module is in "disabled" mode
+TOUCHED=$STATE_DIR/touched.txt         # packages this module disabled
+SELECTED=$STATE_DIR/selected           # Discover selection was saved
 EXTRA=$STATE_DIR/extra.txt
 EXCLUDE=$MODDIR/exclude.txt
 LOG=$STATE_DIR/log.txt
-
-# Enabled first on every enable, before any other package
 CORE="com.google.android.gsf com.google.android.gms"
+FAIL=0
 
 mkdir -p "$STATE_DIR"
 
@@ -27,14 +26,24 @@ log() {
   echo "$*"
 }
 
-is_disabled() { [ -f "$STATE_FILE" ]; }
-has_selection() { [ -f "$SELECTED" ]; }
+clean() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@" 2>/dev/null; }
 
-clean() {
-  sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@" 2>/dev/null
+enabled_now()  { pm list packages -e --user 0 2>/dev/null | sed 's/^package://'; }
+disabled_now() { pm list packages -d --user 0 2>/dev/null | sed 's/^package://'; }
+
+installed() { pm path "$1" >/dev/null 2>&1; }
+
+in_file() { [ -f "$2" ] && grep -qx -F "$1" "$2"; }
+
+add_touched() { in_file "$1" "$TOUCHED" || echo "$1" >> "$TOUCHED"; }
+
+del_touched() {
+  [ -f "$TOUCHED" ] || return 0
+  grep -v -x -F "$1" "$TOUCHED" > "$TOUCHED.tmp"
+  mv "$TOUCHED.tmp" "$TOUCHED"
 }
 
-# Packages to act on: the saved selection, minus the safe list
+# Selection minus the safe list
 pkg_list() {
   OUT=$( [ -f "$EXTRA" ] && clean "$EXTRA" | sort -u )
   EXCL=$(clean "$EXCLUDE")
@@ -45,57 +54,108 @@ pkg_list() {
   fi
 }
 
-enable_core() {
-  for p in $CORE; do
-    if pm path "$p" >/dev/null 2>&1; then
-      pm enable --user 0 "$p" >/dev/null 2>&1
-      log "enable $p (core)"
-    fi
-  done
+# Re-enable one package, but only if this module disabled it
+restore_one() {
+  in_file "$1" "$TOUCHED" || return 0
+  if ! installed "$1"; then
+    del_touched "$1"
+    return 0
+  fi
+  if pm enable --user 0 "$1" >/dev/null 2>&1; then
+    del_touched "$1"
+    log "enabled $1"
+  else
+    FAIL=$((FAIL + 1))
+    log "FAILED to enable $1"
+  fi
 }
 
-apply_all() {
-  action=$1
-  pkg_list | while read -r pkg; do
-    [ -n "$pkg" ] || continue
-    # Core packages were already enabled first
-    case " $CORE " in
-      *" $pkg "*) if [ "$action" = "enable" ]; then continue; fi ;;
-    esac
-    if pm path "$pkg" >/dev/null 2>&1; then
-      if [ "$action" = "disable" ]; then
-        pm disable-user --user 0 "$pkg" >/dev/null 2>&1
-        am force-stop "$pkg" >/dev/null 2>&1
-      else
-        pm enable --user 0 "$pkg" >/dev/null 2>&1
-      fi
-      log "$action $pkg"
+# v2.1 had no ownership record. Upgrade it once: selected packages that are
+# currently disabled are assumed to be ours. Logs to file only, so command
+# output stays clean for the WebUI and the app.
+migrate() {
+  : > "$TOUCHED"
+  DIS=$(disabled_now)
+  for pkg in $(pkg_list); do
+    if echo "$DIS" | grep -qx -F "$pkg"; then
+      add_touched "$pkg"
     fi
   done
+  echo "$(date '+%Y-%m-%d %H:%M:%S') Migrated ownership record from v2.1" >> "$LOG"
 }
 
 disable_all() {
-  if ! has_selection; then
+  if [ ! -f "$SELECTED" ]; then
     log "Run Discover and save a selection first."
     return 1
   fi
-  apply_all disable
-  touch "$STATE_FILE"
+  ENABLED=$(enabled_now)
+  if [ -z "$ENABLED" ]; then
+    log "Could not read package state. Check that root access is granted."
+    return 1
+  fi
+  FAIL=0
+  for pkg in $(pkg_list); do
+    installed "$pkg" || continue
+    # Already disabled before the module ran: leave it alone
+    echo "$ENABLED" | grep -qx -F "$pkg" || continue
+    if pm disable-user --user 0 "$pkg" >/dev/null 2>&1 \
+       && disabled_now | grep -qx -F "$pkg"; then
+      am force-stop "$pkg" >/dev/null 2>&1
+      add_touched "$pkg"
+      log "disabled $pkg"
+    else
+      FAIL=$((FAIL + 1))
+      log "FAILED to disable $pkg"
+    fi
+  done
+  touch "$DISABLED_FLAG"
+  if [ "$FAIL" -gt 0 ]; then
+    log "Finished with $FAIL failure(s). Tap Disable again to retry."
+    return 1
+  fi
   log "Google services DISABLED"
 }
 
 enable_all() {
-  enable_core
-  apply_all enable
-  rm -f "$STATE_FILE"
-  log "Google services ENABLED"
+  FAIL=0
+  for c in $CORE; do restore_one "$c"; done
+  for pkg in $(cat "$TOUCHED" 2>/dev/null); do restore_one "$pkg"; done
+  if [ "$FAIL" -gt 0 ]; then
+    log "Finished with $FAIL failure(s). Tap Enable again to retry."
+    return 1
+  fi
+  if [ ! -s "$TOUCHED" ]; then
+    rm -f "$DISABLED_FLAG"
+    log "Google services ENABLED"
+  fi
+}
+
+status() {
+  if [ ! -f "$DISABLED_FLAG" ]; then
+    echo "enabled"
+    return 0
+  fi
+  ENABLED=$(enabled_now)
+  if [ -z "$ENABLED" ]; then
+    echo "error"
+    return 1
+  fi
+  for pkg in $(pkg_list); do
+    installed "$pkg" || continue
+    if echo "$ENABLED" | grep -qx -F "$pkg"; then
+      echo "partial"
+      return 0
+    fi
+  done
+  echo "disabled"
 }
 
 discover() {
   CUR=$(clean "$EXCLUDE" | sort -u)
   pm list packages -f 2>/dev/null \
     | sed 's/^package://' \
-    | grep -i -E 'google|vending' \
+    | grep -i -E 'google|vending|gmscore' \
     | grep -v -i 'overlay' \
     | sed 's/.*=//' \
     | sort -u \
@@ -103,31 +163,42 @@ discover() {
 }
 
 set_extra() {
-  # Re-enable the previous selection (core first) so unchecked items come back
-  if [ -f "$EXTRA" ]; then
-    enable_core
-    clean "$EXTRA" | while read -r p; do
-      [ -n "$p" ] && pm enable --user 0 "$p" >/dev/null 2>&1
-    done
-  fi
-  : > "$EXTRA"
+  FAIL=0
+  NEW=" "
   for p in "$@"; do
     case "$p" in
       ""|*[!a-zA-Z0-9._]*) continue ;;
     esac
-    echo "$p" >> "$EXTRA"
+    NEW="$NEW$p "
   done
+  # Restore only packages this module disabled that are being dropped
+  if [ -s "$TOUCHED" ]; then
+    for pkg in $(cat "$TOUCHED"); do
+      case "$NEW" in
+        *" $pkg "*) ;;
+        *) restore_one "$pkg" ;;
+      esac
+    done
+  fi
+  : > "$EXTRA"
+  for p in $NEW; do echo "$p" >> "$EXTRA"; done
   touch "$SELECTED"
   log "Saved $(clean "$EXTRA" | wc -l) package(s)"
+  if [ "$FAIL" -gt 0 ]; then return 1; fi
 }
 
+# Upgrade from v2.1 on the first run
+if [ -f "$DISABLED_FLAG" ] && [ ! -f "$TOUCHED" ]; then
+  migrate
+fi
+
 case "$1" in
-  status)        if is_disabled; then echo "disabled"; else echo "enabled"; fi ;;
-  has_selection) if has_selection; then echo "yes"; else echo "no"; fi ;;
+  status)        status ;;
+  has_selection) if [ -f "$SELECTED" ]; then echo "yes"; else echo "no"; fi ;;
   discover)      discover ;;
   set_extra)     shift; set_extra "$@" ;;
   off|disable)   disable_all ;;
   on|enable)     enable_all ;;
-  reapply)       if is_disabled; then disable_all; fi ;;
+  reapply)       if [ -f "$DISABLED_FLAG" ]; then disable_all; fi ;;
   *)             echo "usage: $0 {status|has_selection|discover|set_extra PKG...|off|on|reapply}"; exit 1 ;;
 esac

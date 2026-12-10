@@ -5,21 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Google Services Toggle</title>
 <style>
-  :root { color-scheme: light dark; --bg:#f5f5f7; --fg:#111; --card:#fff; --accent:#1a73e8; --off:#d93025; --muted:#5f6368; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#eee; --card:#1e1e1e; --muted:#9aa0a6; } }
+  :root { color-scheme: light dark; --bg:#f5f5f7; --fg:#111; --card:#fff; --accent:#1a73e8; --off:#d93025; --warn:#b06000; --muted:#5f6368; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#eee; --card:#1e1e1e; --muted:#9aa0a6; --warn:#fdd663; } }
   body { margin:0; font-family:Vazirmatn, Tahoma, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
   .wrap { max-width:520px; margin:0 auto; padding:20px; }
   .top { display:flex; align-items:center; justify-content:space-between; margin:8px 0 16px; gap:10px; }
   h1 { font-size:20px; margin:0; }
   h2 { font-size:16px; margin:0 0 10px; }
   .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:16px; box-shadow:0 1px 4px rgba(0,0,0,.15); }
-  #status { font-size:18px; font-weight:600; margin-bottom:14px; }
+  #status { font-size:18px; font-weight:600; margin-bottom:6px; }
+  .note { font-size:12px; color:var(--muted); margin:0 0 14px; line-height:1.6; }
   button { width:100%; padding:13px; font-size:15px; border:0; border-radius:10px; color:#fff; background:var(--accent); cursor:pointer; margin-bottom:8px; font-family:inherit; }
   button.danger { background:var(--off); }
   button.secondary { background:var(--muted); }
   button.lang { width:auto; padding:8px 14px; margin:0; font-size:14px; }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  pre { white-space:pre-wrap; word-break:break-all; font-size:12px; opacity:.85; max-height:240px; overflow:auto; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; opacity:.85; max-height:240px; overflow:auto; margin:4px 0 0; }
   #pkgs label { display:flex; align-items:center; gap:8px; padding:6px 0; font-size:13px; word-break:break-all; border-bottom:1px solid rgba(128,128,128,.2); }
   #pkgs input { transform:scale(1.2); flex-shrink:0; }
   .hint { font-size:12px; color:var(--muted); margin:6px 0 10px; line-height:1.6; }
@@ -34,8 +35,9 @@
 
   <div class="card">
     <div id="status">…</div>
+    <div class="note" data-i18n="stateNote">Only packages this module disabled are ever re-enabled.</div>
     <button id="btnOff" class="danger" onclick="setState('off')" disabled data-i18n="btnDisable">Disable Google services</button>
-    <button id="btnOn" onclick="setState('on')" data-i18n="btnEnable">Enable Google services</button>
+    <button id="btnOn" onclick="setState('on')" disabled data-i18n="btnEnable">Enable Google services</button>
     <button class="secondary" onclick="refresh()" data-i18n="btnRefresh">Refresh status</button>
     <pre id="out"></pre>
   </div>
@@ -52,9 +54,11 @@
 <script>
 const MOD = "/data/adb/modules/google_services_toggle";
 const CMD = "sh " + MOD + "/gtoggle.sh";
+const PKG_RE = /^[a-zA-Z0-9._]+$/;
+
 let cbCount = 0;
 let lang = "en";
-let lastState = null;
+let lastState = null;   // enabled | disabled | partial | error
 let hasSel = false;
 let busy = false;
 
@@ -62,30 +66,46 @@ const STR = {
   en: {
     title: "Google Services Toggle",
     statusLabel: "Google services: ",
-    enabled: "ENABLED", disabled: "DISABLED",
-    btnDisable: "Disable Google services", btnEnable: "Enable Google services",
+    enabled: "ENABLED",
+    disabled: "DISABLED",
+    partial: "PARTIAL (some packages still enabled)",
+    error: "ERROR (cannot read package state)",
+    stateNote: "Only packages this module disabled are ever re-enabled. Packages you disabled yourself stay disabled.",
+    btnDisable: "Disable Google services",
+    btnEnable: "Enable Google services",
     btnRefresh: "Refresh status",
     discoverTitle: "Discover Google packages (required)",
     discoverHint: "Finds Google-related packages on this device. You must save a selection here before you can disable anything. Uncheck anything you use, such as your default dialer or messages app.",
-    btnDiscover: "Discover", btnSave: "Save selection",
-    scanning: "Scanning…", noneFound: "No additional Google packages found.",
+    btnDiscover: "Discover",
+    btnSave: "Save selection",
+    scanning: "Scanning…",
+    noneFound: "No additional Google packages found.",
     saved: "Saved {n} package(s).",
-    working: "Working…", error: "Error",
+    working: "Working…",
+    error: "Error",
     bridge: "KernelSU bridge not available. Open this page from the KernelSU manager.",
     langBtn: "فارسی"
   },
   fa: {
     title: "کنترل سرویس‌های گوگل",
     statusLabel: "سرویس‌های گوگل: ",
-    enabled: "فعال", disabled: "غیرفعال",
-    btnDisable: "غیرفعال‌سازی سرویس‌های گوگل", btnEnable: "فعال‌سازی سرویس‌های گوگل",
+    enabled: "فعال",
+    disabled: "غیرفعال",
+    partial: "ناقص (برخی برنامه‌ها هنوز فعال‌اند)",
+    error: "خطا (وضعیت برنامه‌ها خوانده نشد)",
+    stateNote: "فقط برنامه‌هایی که این ماژول غیرفعال کرده است دوباره فعال می‌شوند. برنامه‌هایی که خودتان غیرفعال کرده‌اید، غیرفعال می‌مانند.",
+    btnDisable: "غیرفعال‌سازی سرویس‌های گوگل",
+    btnEnable: "فعال‌سازی سرویس‌های گوگل",
     btnRefresh: "به‌روزرسانی وضعیت",
     discoverTitle: "جستجوی برنامه‌های گوگل (الزامی)",
     discoverHint: "برنامه‌های مرتبط با گوگل را روی این دستگاه پیدا می‌کند. قبل از غیرفعال‌سازی باید انتخاب را اینجا ذخیره کنید. مواردی را که استفاده می‌کنید، مانند برنامه تماس یا پیام پیش‌فرض، از انتخاب خارج کنید.",
-    btnDiscover: "جستجو", btnSave: "ذخیره انتخاب",
-    scanning: "در حال جستجو…", noneFound: "برنامه گوگل دیگری پیدا نشد.",
+    btnDiscover: "جستجو",
+    btnSave: "ذخیره انتخاب",
+    scanning: "در حال جستجو…",
+    noneFound: "برنامه گوگل دیگری پیدا نشد.",
     saved: "{n} برنامه ذخیره شد.",
-    working: "در حال انجام…", error: "خطا",
+    working: "در حال انجام…",
+    error: "خطا",
     bridge: "رابط KernelSU در دسترس نیست. این صفحه را از داخل مدیر KernelSU باز کنید.",
     langBtn: "English"
   }
@@ -108,6 +128,7 @@ function toggleLang() {
   applyLang();
 }
 
+// KernelSU WebUI bridge: ksu.exec(command, options, callbackName)
 function run(cmd, done) {
   const name = "__ksu_cb_" + (cbCount++);
   window[name] = (errno, stdout, stderr) => {
@@ -124,23 +145,45 @@ function run(cmd, done) {
 function renderStatus() {
   const s = document.getElementById("status");
   if (lastState === null) { s.textContent = "…"; return; }
-  const off = lastState === "disabled";
-  s.textContent = t("statusLabel") + (off ? t("disabled") : t("enabled"));
-  s.style.color = off ? "var(--off)" : "var(--accent)";
+  const labels = {
+    enabled: t("enabled"),
+    disabled: t("disabled"),
+    partial: t("partial"),
+    error: t("error")
+  };
+  s.textContent = t("statusLabel") + (labels[lastState] || lastState);
+  const alert = lastState === "disabled" || lastState === "partial" || lastState === "error";
+  s.style.color = alert ? (lastState === "partial" ? "var(--warn)" : "var(--off)") : "var(--accent)";
 }
 
 function updateButtons() {
-  document.getElementById("btnOff").disabled = busy || !hasSel || lastState === "disabled";
-  document.getElementById("btnOn").disabled = busy || lastState !== "disabled";
+  // Disable is available whenever a selection exists and Google is not fully disabled.
+  // "partial" keeps it enabled so tapping it retries.
+  document.getElementById("btnOff").disabled =
+    busy || !hasSel || lastState === "disabled" || lastState === "error" || lastState === null;
+  // Enable is available unless everything is already enabled.
+  document.getElementById("btnOn").disabled =
+    busy || lastState === "enabled" || lastState === "error" || lastState === null;
   document.getElementById("btnSave").disabled = busy;
 }
 
 function setBusy(b) { busy = b; updateButtons(); }
 
+function showOut(code, out, err) {
+  const text = out || err || (code !== 0 ? t("error") + " " + code : "");
+  document.getElementById("out").textContent = text;
+}
+
 function refresh() {
   run(CMD + " status", (code, out, err) => {
-    if (code !== 0) { document.getElementById("out").textContent = err; return; }
-    lastState = out;
+    if (code !== 0 && !out) {
+      lastState = "error";
+      renderStatus();
+      showOut(code, "", err);
+      updateButtons();
+      return;
+    }
+    lastState = out || "error";
     renderStatus();
     run(CMD + " has_selection", (c2, o2) => {
       hasSel = o2 === "yes";
@@ -153,7 +196,7 @@ function setState(state) {
   setBusy(true);
   document.getElementById("out").textContent = t("working");
   run(CMD + " " + state, (code, out, err) => {
-    document.getElementById("out").textContent = out || err || (t("error") + " " + code);
+    showOut(code, out, err);
     setBusy(false);
     refresh();
   });
@@ -164,8 +207,8 @@ function discover() {
   box.textContent = t("scanning");
   run(CMD + " discover", (code, out, err) => {
     box.textContent = "";
-    const pkgs = out.split("\n").map(s => s.trim()).filter(s => /^[a-zA-Z0-9._]+$/.test(s));
     if (code !== 0) { box.textContent = err || t("error"); return; }
+    const pkgs = out.split("\n").map(s => s.trim()).filter(s => PKG_RE.test(s));
     if (pkgs.length === 0) {
       box.textContent = t("noneFound");
       document.getElementById("btnSave").style.display = "none";
@@ -186,22 +229,28 @@ function discover() {
 }
 
 function saveSelection() {
-  const picked = [...document.querySelectorAll("#pkgs input:checked")].map(cb => cb.value);
-  const args = picked.filter(p => /^[a-zA-Z0-9._]+$/.test(p)).join(" ");
+  const picked = [...document.querySelectorAll("#pkgs input:checked")]
+    .map(cb => cb.value)
+    .filter(p => PKG_RE.test(p));
   setBusy(true);
   document.getElementById("out").textContent = t("working");
-  // Save the selection, then reapply if Google services are currently disabled
-  run(CMD + " set_extra " + args + " ; " + CMD + " reapply", (code, out, err) => {
+  // set_extra restores packages the module had disabled but you unchecked.
+  // reapply then disables the new selection if Google services are currently disabled.
+  run(CMD + " set_extra " + picked.join(" ") + " ; " + CMD + " reapply", (code, out, err) => {
     const msg = t("saved").replace("{n}", picked.length);
-    document.getElementById("out").textContent = msg + (out ? "\n" + out : "");
-    hasSel = true;
+    const detail = out || err;
+    document.getElementById("out").textContent = msg + (detail ? "\n" + detail : "");
+    if (code === 0) hasSel = true;
     setBusy(false);
     refresh();
   });
 }
 
 (function init() {
-  try { const saved = localStorage.getItem("gst_lang"); if (saved === "fa" || saved === "en") lang = saved; } catch (e) {}
+  try {
+    const saved = localStorage.getItem("gst_lang");
+    if (saved === "fa" || saved === "en") lang = saved;
+  } catch (e) {}
   applyLang();
   refresh();
 })();

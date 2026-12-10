@@ -1,6 +1,6 @@
 id=google_services_toggle
 name=Google Services Toggle
-version=v2.1
-versionCode=4
+version=v2.2
+versionCode=5
 author=MH
 description=Have full control over enabling or disabling Google Mobile Services and Apps from the WebUI. State persists across reboots.
