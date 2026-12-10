@@ -133,4 +133,4 @@ Remove the module from KernelSU and reboot. Uninstalling re-enables every Google
 
 ## Credits
 
-This module is built with help of Claude by Anthropic.
+This module is built with help of Claude by Anthropic and ChatGPT Codex by OpenAI.
