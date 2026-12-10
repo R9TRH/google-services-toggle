@@ -5,8 +5,9 @@
 #   touched.txt  packages this module disabled. Restore and uninstall re-enable only these.
 #   format       state layout marker. Written only after touched.txt is complete.
 #
-# Every package-state read is checked. A failed or inconclusive query is never
-# treated as "absent", so it can never cause an ownership record to be dropped.
+# Every package-list read is validated line by line. One malformed line rejects
+# the whole result, so a failed or inconclusive query is never treated as
+# "absent" and can never cause an ownership record to be dropped.
 
 MODDIR=${0%/*}
 STATE_DIR=/data/adb/google_services_toggle
@@ -37,52 +38,62 @@ logf() {
 
 clean() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@" 2>/dev/null; }
 
-# Prints package names in the given state (enabled | disabled).
-# Returns 1 if the query failed. An empty "enabled" list is treated as a failure,
-# since a working device always has enabled packages.
+# Validates raw "pm list packages" output. Every non-empty line must be
+# "package:<name>" with a valid Java-style package name. A single bad line
+# rejects the whole result.
+#   $1 = raw output
+#   $2 = "empty_ok" if an empty result is a valid answer, otherwise "nonempty"
+valid_pkg_output() {
+  if [ -z "$1" ]; then
+    [ "$2" = "empty_ok" ]
+    return
+  fi
+  if printf '%s\n' "$1" | grep -qv -E '^package:[a-zA-Z0-9._]+$'; then
+    return 1
+  fi
+  return 0
+}
+
+# Reads one package list for user 0 and prints bare package names.
+# Returns 1 if the command failed or the output did not validate.
+#   $1 = pm filter arguments, for example "-e --user 0" or "--user 0"
+#   $2 = "empty_ok" or "nonempty"
+read_pkgs() {
+  OUT=$(pm list packages $1 2>/dev/null) || return 1
+  valid_pkg_output "$OUT" "$2" || return 1
+  printf '%s\n' "$OUT" | sed 's/^package://' | grep -v '^$'
+}
+
+# Prints package names in the given state (enabled | disabled)
 list_pkgs() {
   case "$1" in
-    enabled)  OUT=$(pm list packages -e --user 0 2>/dev/null) || return 1 ;;
-    disabled) OUT=$(pm list packages -d --user 0 2>/dev/null) || return 1 ;;
+    enabled)  read_pkgs "-e --user 0" nonempty ;;
+    disabled) read_pkgs "-d --user 0" empty_ok ;;
     *) return 1 ;;
   esac
-  if [ "$1" = "enabled" ] && [ -z "$OUT" ]; then return 1; fi
-  printf '%s\n' "$OUT" | sed 's/^package://'
 }
 
 # Prints one package's state: enabled | disabled | absent | unknown.
 #
-# "absent" is returned only when the full installed-package list for user 0
-# was read successfully, is well-formed, and does not contain the package.
-# A failed or malformed command never counts as proof of absence, and a
-# failed "pm path" call is never used as evidence at all.
+# "absent" is returned only when the full installed list, the enabled list,
+# and the disabled list were all read and validated, and the package appears
+# in none of them. A failed or malformed read is never evidence of absence.
 pkg_state() {
-  # Full installed list. Must succeed and contain package lines, since any
-  # working device has installed packages.
-  ALL=$(pm list packages --user 0 2>/dev/null) || { echo unknown; return; }
-  printf '%s\n' "$ALL" | grep -q '^package:' || { echo unknown; return; }
+  ALL=$(read_pkgs "--user 0" nonempty) || { echo unknown; return; }
+  ENAB=$(read_pkgs "-e --user 0" nonempty) || { echo unknown; return; }
+  DISAB=$(read_pkgs "-d --user 0" empty_ok) || { echo unknown; return; }
 
-  # Enabled list. Must succeed and contain package lines.
-  ENAB=$(pm list packages -e --user 0 2>/dev/null) || { echo unknown; return; }
-  printf '%s\n' "$ENAB" | grep -q '^package:' || { echo unknown; return; }
-
-  # Disabled list. May be empty, but any output must be package lines.
-  DISAB=$(pm list packages -d --user 0 2>/dev/null) || { echo unknown; return; }
-  if [ -n "$DISAB" ] && ! printf '%s\n' "$DISAB" | grep -q '^package:'; then
-    echo unknown; return
-  fi
-
-  if printf '%s\n' "$ENAB" | sed 's/^package://' | grep -qx -F "$1"; then
+  if printf '%s\n' "$ENAB" | grep -qx -F "$1"; then
     echo enabled; return
   fi
-  if printf '%s\n' "$DISAB" | sed 's/^package://' | grep -qx -F "$1"; then
+  if printf '%s\n' "$DISAB" | grep -qx -F "$1"; then
     echo disabled; return
   fi
-  # Installed but in neither state: inconsistent, so do not decide
-  if printf '%s\n' "$ALL" | sed 's/^package://' | grep -qx -F "$1"; then
+  # Installed but in neither filtered list: inconsistent, so do not decide
+  if printf '%s\n' "$ALL" | grep -qx -F "$1"; then
     echo unknown; return
   fi
-  # Every list was read and validated, and the package is in none of them
+  # Every read was valid, and the package is in none of them
   echo absent
 }
 
