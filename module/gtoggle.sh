@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Google Services Toggle core logic (v2.2.5)
+# Google Services Toggle core logic (v2.2.7)
 #
 # Ownership model: this module only changes packages IT disabled.
 #   touched.txt  packages this module disabled. Restore and uninstall re-enable only these.
@@ -61,7 +61,10 @@ valid_pkg_output() {
 read_pkgs() {
   OUT=$(pm list packages $1 2>/dev/null) || return 1
   valid_pkg_output "$OUT" "$2" || return 1
-  printf '%s\n' "$OUT" | sed 's/^package://' | grep -v '^$'
+
+  [ -z "$OUT" ] && return 0
+
+  printf '%s\n' "$OUT" | sed 's/^package://'
 }
 
 # Prints package names in the given state (enabled | disabled)
