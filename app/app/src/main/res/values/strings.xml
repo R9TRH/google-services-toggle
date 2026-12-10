@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GApps</string>
+    <string name="tile_label">GApps</string>
+    <string name="module_missing">Requires the Google Services Toggle KernelSU module.</string>
+    <string name="module_missing_short">Module required</string>
+</resources>

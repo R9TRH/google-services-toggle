@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Services Toggle</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f5f7; --fg:#111; --card:#fff; --accent:#1a73e8; --off:#d93025; --muted:#5f6368; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#eee; --card:#1e1e1e; --muted:#9aa0a6; } }
+  body { margin:0; font-family:Vazirmatn, Tahoma, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width:520px; margin:0 auto; padding:20px; }
+  .top { display:flex; align-items:center; justify-content:space-between; margin:8px 0 16px; gap:10px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:16px; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+  #status { font-size:18px; font-weight:600; margin-bottom:14px; }
+  button { width:100%; padding:13px; font-size:15px; border:0; border-radius:10px; color:#fff; background:var(--accent); cursor:pointer; margin-bottom:8px; font-family:inherit; }
+  button.danger { background:var(--off); }
+  button.secondary { background:var(--muted); }
+  button.lang { width:auto; padding:8px 14px; margin:0; font-size:14px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  pre { white-space:pre-wrap; word-break:break-all; font-size:12px; opacity:.85; max-height:240px; overflow:auto; }
+  #pkgs label { display:flex; align-items:center; gap:8px; padding:6px 0; font-size:13px; word-break:break-all; border-bottom:1px solid rgba(128,128,128,.2); }
+  #pkgs input { transform:scale(1.2); flex-shrink:0; }
+  .hint { font-size:12px; color:var(--muted); margin:6px 0 10px; line-height:1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1 data-i18n="title">Google Services Toggle</h1>
+    <button class="lang" id="langBtn" onclick="toggleLang()">فارسی</button>
+  </div>
+
+  <div class="card">
+    <div id="status">…</div>
+    <button id="btnOff" class="danger" onclick="setState('off')" disabled data-i18n="btnDisable">Disable Google services</button>
+    <button id="btnOn" onclick="setState('on')" data-i18n="btnEnable">Enable Google services</button>
+    <button class="secondary" onclick="refresh()" data-i18n="btnRefresh">Refresh status</button>
+    <pre id="out"></pre>
+  </div>
+
+  <div class="card">
+    <h2 data-i18n="discoverTitle">Discover Google packages (required)</h2>
+    <div class="hint" data-i18n="discoverHint">Finds Google-related packages on this device. You must save a selection here before you can disable anything. Uncheck anything you use, such as your default dialer or messages app.</div>
+    <button onclick="discover()" data-i18n="btnDiscover">Discover</button>
+    <div id="pkgs"></div>
+    <button id="btnSave" onclick="saveSelection()" style="display:none" data-i18n="btnSave">Save selection</button>
+  </div>
+</div>
+
+<script>
+const MOD = "/data/adb/modules/google_services_toggle";
+const CMD = "sh " + MOD + "/gtoggle.sh";
+let cbCount = 0;
+let lang = "en";
+let lastState = null;
+let hasSel = false;
+let busy = false;
+
+const STR = {
+  en: {
+    title: "Google Services Toggle",
+    statusLabel: "Google services: ",
+    enabled: "ENABLED", disabled: "DISABLED",
+    btnDisable: "Disable Google services", btnEnable: "Enable Google services",
+    btnRefresh: "Refresh status",
+    discoverTitle: "Discover Google packages (required)",
+    discoverHint: "Finds Google-related packages on this device. You must save a selection here before you can disable anything. Uncheck anything you use, such as your default dialer or messages app.",
+    btnDiscover: "Discover", btnSave: "Save selection",
+    scanning: "Scanning…", noneFound: "No additional Google packages found.",
+    saved: "Saved {n} package(s).",
+    working: "Working…", error: "Error",
+    bridge: "KernelSU bridge not available. Open this page from the KernelSU manager.",
+    langBtn: "فارسی"
+  },
+  fa: {
+    title: "کنترل سرویس‌های گوگل",
+    statusLabel: "سرویس‌های گوگل: ",
+    enabled: "فعال", disabled: "غیرفعال",
+    btnDisable: "غیرفعال‌سازی سرویس‌های گوگل", btnEnable: "فعال‌سازی سرویس‌های گوگل",
+    btnRefresh: "به‌روزرسانی وضعیت",
+    discoverTitle: "جستجوی برنامه‌های گوگل (الزامی)",
+    discoverHint: "برنامه‌های مرتبط با گوگل را روی این دستگاه پیدا می‌کند. قبل از غیرفعال‌سازی باید انتخاب را اینجا ذخیره کنید. مواردی را که استفاده می‌کنید، مانند برنامه تماس یا پیام پیش‌فرض، از انتخاب خارج کنید.",
+    btnDiscover: "جستجو", btnSave: "ذخیره انتخاب",
+    scanning: "در حال جستجو…", noneFound: "برنامه گوگل دیگری پیدا نشد.",
+    saved: "{n} برنامه ذخیره شد.",
+    working: "در حال انجام…", error: "خطا",
+    bridge: "رابط KernelSU در دسترس نیست. این صفحه را از داخل مدیر KernelSU باز کنید.",
+    langBtn: "English"
+  }
+};
+
+function t(key) { return STR[lang][key] || STR.en[key] || key; }
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.getElementById("langBtn").textContent = t("langBtn");
+  renderStatus();
+  updateButtons();
+}
+
+function toggleLang() {
+  lang = lang === "en" ? "fa" : "en";
+  try { localStorage.setItem("gst_lang", lang); } catch (e) {}
+  applyLang();
+}
+
+function run(cmd, done) {
+  const name = "__ksu_cb_" + (cbCount++);
+  window[name] = (errno, stdout, stderr) => {
+    delete window[name];
+    done(errno, (stdout || "").trim(), (stderr || "").trim());
+  };
+  if (typeof ksu === "undefined" || !ksu.exec) {
+    done(-1, "", t("bridge"));
+    return;
+  }
+  ksu.exec(cmd, "{}", name);
+}
+
+function renderStatus() {
+  const s = document.getElementById("status");
+  if (lastState === null) { s.textContent = "…"; return; }
+  const off = lastState === "disabled";
+  s.textContent = t("statusLabel") + (off ? t("disabled") : t("enabled"));
+  s.style.color = off ? "var(--off)" : "var(--accent)";
+}
+
+function updateButtons() {
+  document.getElementById("btnOff").disabled = busy || !hasSel || lastState === "disabled";
+  document.getElementById("btnOn").disabled = busy || lastState !== "disabled";
+  document.getElementById("btnSave").disabled = busy;
+}
+
+function setBusy(b) { busy = b; updateButtons(); }
+
+function refresh() {
+  run(CMD + " status", (code, out, err) => {
+    if (code !== 0) { document.getElementById("out").textContent = err; return; }
+    lastState = out;
+    renderStatus();
+    run(CMD + " has_selection", (c2, o2) => {
+      hasSel = o2 === "yes";
+      updateButtons();
+    });
+  });
+}
+
+function setState(state) {
+  setBusy(true);
+  document.getElementById("out").textContent = t("working");
+  run(CMD + " " + state, (code, out, err) => {
+    document.getElementById("out").textContent = out || err || (t("error") + " " + code);
+    setBusy(false);
+    refresh();
+  });
+}
+
+function discover() {
+  const box = document.getElementById("pkgs");
+  box.textContent = t("scanning");
+  run(CMD + " discover", (code, out, err) => {
+    box.textContent = "";
+    const pkgs = out.split("\n").map(s => s.trim()).filter(s => /^[a-zA-Z0-9._]+$/.test(s));
+    if (code !== 0) { box.textContent = err || t("error"); return; }
+    if (pkgs.length === 0) {
+      box.textContent = t("noneFound");
+      document.getElementById("btnSave").style.display = "none";
+      return;
+    }
+    pkgs.forEach(p => {
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = p;
+      cb.checked = true;
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(p));
+      box.appendChild(label);
+    });
+    document.getElementById("btnSave").style.display = "block";
+  });
+}
+
+function saveSelection() {
+  const picked = [...document.querySelectorAll("#pkgs input:checked")].map(cb => cb.value);
+  const args = picked.filter(p => /^[a-zA-Z0-9._]+$/.test(p)).join(" ");
+  setBusy(true);
+  document.getElementById("out").textContent = t("working");
+  // Save the selection, then reapply if Google services are currently disabled
+  run(CMD + " set_extra " + args + " ; " + CMD + " reapply", (code, out, err) => {
+    const msg = t("saved").replace("{n}", picked.length);
+    document.getElementById("out").textContent = msg + (out ? "\n" + out : "");
+    hasSel = true;
+    setBusy(false);
+    refresh();
+  });
+}
+
+(function init() {
+  try { const saved = localStorage.getItem("gst_lang"); if (saved === "fa" || saved === "en") lang = saved; } catch (e) {}
+  applyLang();
+  refresh();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Packages that must NEVER be disabled by this module.
+# Discovery also skips anything with "overlay" in the name.
+
+# WebView and Chrome runtime (many apps depend on these)
+com.google.android.webview
+com.google.android.trichromelibrary
+
+# Mainline / system components needed for networking, permissions and installs
+com.google.android.networkstack
+com.google.android.networkstack.tethering
+com.google.android.permissioncontroller
+com.google.android.packageinstaller
+com.google.android.captiveportallogin
+com.google.android.extservices
+com.google.android.modulemetadata
+com.google.android.cellbroadcastreceiver
+com.google.android.ims
+com.google.android.sdksandbox
