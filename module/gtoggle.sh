@@ -1,63 +1,60 @@
+
 #!/system/bin/sh
-# Google Services Toggle core logic (v2.2.7)
+# Google Services Toggle core logic
 #
-# Ownership model: this module only changes packages IT disabled.
-#   touched.txt  packages this module disabled. Restore and uninstall re-enable only these.
-#   format       state layout marker. Written only after touched.txt is complete.
+# Ownership model:
+#   touched.txt contains packages this module disabled.
+#   Only packages in touched.txt may be re-enabled.
 #
-# Every package-list read is validated line by line. One malformed line rejects
-# the whole result, so a failed or inconclusive query is never treated as
-# "absent" and can never cause an ownership record to be dropped.
+# Performance:
+#   Package state is read once before and once after each batch.
+#   No full package-list queries are performed inside the package loop.
 
 MODDIR=${0%/*}
 STATE_DIR=/data/adb/google_services_toggle
-DISABLED_FLAG=$STATE_DIR/disabled      # module is in "disabled" mode
-TOUCHED=$STATE_DIR/touched.txt         # packages this module disabled
+DISABLED_FLAG=$STATE_DIR/disabled
+TOUCHED=$STATE_DIR/touched.txt
 MIGRATING=$STATE_DIR/touched.txt.migrate
-FORMAT=$STATE_DIR/format               # state layout version marker
-SELECTED=$STATE_DIR/selected           # a Discover selection was saved
+FORMAT=$STATE_DIR/format
+SELECTED=$STATE_DIR/selected
 EXTRA=$STATE_DIR/extra.txt
 EXCLUDE=$MODDIR/exclude.txt
 LOG=$STATE_DIR/log.txt
+
 CORE="com.google.android.gsf com.google.android.gms"
 FORMAT_VERSION=2
 FAIL=0
 
 mkdir -p "$STATE_DIR"
 
-# Logs to stdout and the log file
 log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
   echo "$*"
 }
 
-# Logs to the file only, so background steps keep command output clean
 logf() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
-clean() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@" 2>/dev/null; }
+clean() {
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$@" 2>/dev/null
+}
 
-# Validates raw "pm list packages" output. Every non-empty line must be
-# "package:<name>" with a valid Java-style package name. A single bad line
-# rejects the whole result.
-#   $1 = raw output
-#   $2 = "empty_ok" if an empty result is a valid answer, otherwise "nonempty"
+# Validate raw pm list packages output.
 valid_pkg_output() {
   if [ -z "$1" ]; then
     [ "$2" = "empty_ok" ]
     return
   fi
+
   if printf '%s\n' "$1" | grep -qv -E '^package:[a-zA-Z0-9._]+$'; then
     return 1
   fi
+
   return 0
 }
 
-# Reads one package list for user 0 and prints bare package names.
-# Returns 1 if the command failed or the output did not validate.
-#   $1 = pm filter arguments, for example "-e --user 0" or "--user 0"
-#   $2 = "empty_ok" or "nonempty"
+# Read one package list.
 read_pkgs() {
   OUT=$(pm list packages $1 2>/dev/null) || return 1
   valid_pkg_output "$OUT" "$2" || return 1
@@ -67,7 +64,6 @@ read_pkgs() {
   printf '%s\n' "$OUT" | sed 's/^package://'
 }
 
-# Prints package names in the given state (enabled | disabled)
 list_pkgs() {
   case "$1" in
     enabled)  read_pkgs "-e --user 0" nonempty ;;
@@ -76,33 +72,57 @@ list_pkgs() {
   esac
 }
 
-# Prints one package's state: enabled | disabled | absent | unknown.
-#
-# "absent" is returned only when the full installed list, the enabled list,
-# and the disabled list were all read and validated, and the package appears
-# in none of them. A failed or malformed read is never evidence of absence.
-pkg_state() {
-  ALL=$(read_pkgs "--user 0" nonempty) || { echo unknown; return; }
-  ENAB=$(read_pkgs "-e --user 0" nonempty) || { echo unknown; return; }
-  DISAB=$(read_pkgs "-d --user 0" empty_ok) || { echo unknown; return; }
+# Read and validate all three package lists.
+# Variables are updated only after all reads succeed.
+load_snapshot() {
+  NEW_ALL=$(read_pkgs "--user 0" nonempty) || return 1
+  NEW_ENABLED=$(read_pkgs "-e --user 0" nonempty) || return 1
+  NEW_DISABLED=$(read_pkgs "-d --user 0" empty_ok) || return 1
 
-  if printf '%s\n' "$ENAB" | grep -qx -F "$1"; then
-    echo enabled; return
+  SNAP_ALL=$NEW_ALL
+  SNAP_ENABLED=$NEW_ENABLED
+  SNAP_DISABLED=$NEW_DISABLED
+
+  return 0
+}
+
+# Determine state using the most recently loaded snapshot.
+pkg_state_cached() {
+  if printf '%s\n' "$SNAP_ENABLED" | grep -qx -F "$1"; then
+    echo enabled
+    return
   fi
-  if printf '%s\n' "$DISAB" | grep -qx -F "$1"; then
-    echo disabled; return
+
+  if printf '%s\n' "$SNAP_DISABLED" | grep -qx -F "$1"; then
+    echo disabled
+    return
   fi
-  # Installed but in neither filtered list: inconsistent, so do not decide
-  if printf '%s\n' "$ALL" | grep -qx -F "$1"; then
-    echo unknown; return
+
+  if printf '%s\n' "$SNAP_ALL" | grep -qx -F "$1"; then
+    echo unknown
+    return
   fi
-  # Every read was valid, and the package is in none of them
+
   echo absent
 }
 
-in_file() { [ -f "$2" ] && grep -qx -F "$1" "$2"; }
+# Fresh state query for individual operations outside batch processing.
+pkg_state() {
+  load_snapshot || {
+    echo unknown
+    return
+  }
 
-add_touched() { in_file "$1" "$TOUCHED" || echo "$1" >> "$TOUCHED"; }
+  pkg_state_cached "$1"
+}
+
+in_file() {
+  [ -f "$2" ] && grep -qx -F "$1" "$2"
+}
+
+add_touched() {
+  in_file "$1" "$TOUCHED" || echo "$1" >> "$TOUCHED"
+}
 
 del_touched() {
   [ -f "$TOUCHED" ] || return 0
@@ -110,136 +130,248 @@ del_touched() {
   mv "$TOUCHED.tmp" "$TOUCHED"
 }
 
-# Selection minus the safe list, with blank lines removed
 pkg_list() {
   EXCL=$(clean "$EXCLUDE")
   clean "$EXTRA" | sort -u | {
-    if [ -n "$EXCL" ]; then grep -v -x -F -e "$EXCL"; else cat; fi
+    if [ -n "$EXCL" ]; then
+      grep -v -x -F -e "$EXCL"
+    else
+      cat
+    fi
   }
 }
 
-# Re-enable one package, but only if this module disabled it.
-# The record is dropped only after the state is confirmed.
+# Restore one package. Used when changing the saved selection.
 restore_one() {
   in_file "$1" "$TOUCHED" || return 0
+
   case "$(pkg_state "$1")" in
     enabled)
       del_touched "$1"
-      return 0 ;;
+      return 0
+      ;;
     absent)
       del_touched "$1"
       logf "dropped $1 from record (not installed)"
-      return 0 ;;
+      return 0
+      ;;
     unknown)
       FAIL=$((FAIL + 1))
       log "FAILED to read state of $1 (kept in record)"
-      return 0 ;;
+      return 0
+      ;;
   esac
+
   pm enable --user 0 "$1" >/dev/null 2>&1
-  if [ "$(pkg_state "$1")" = "enabled" ]; then
-    del_touched "$1"
-    log "enabled $1"
-  else
-    FAIL=$((FAIL + 1))
-    log "FAILED to enable $1 (kept in record)"
-  fi
+
+  case "$(pkg_state "$1")" in
+    enabled)
+      del_touched "$1"
+      log "enabled $1"
+      ;;
+    absent)
+      del_touched "$1"
+      logf "dropped $1 from record (not installed)"
+      ;;
+    *)
+      FAIL=$((FAIL + 1))
+      log "FAILED to enable $1 (kept in record)"
+      ;;
+  esac
 }
 
-# Legacy v2.1 upgrade. The list is built in a temporary file and renamed into place
-# only when complete, so an interrupted migration leaves no touched.txt behind and
-# is retried on the next run.
+# Legacy v2.1 migration.
 migrate() {
   DIS=$(list_pkgs disabled) || return 1
+
   rm -f "$MIGRATING"
   : > "$MIGRATING" || return 1
+
   for pkg in $(pkg_list); do
     if printf '%s\n' "$DIS" | grep -qx -F "$pkg"; then
-      echo "$pkg" >> "$MIGRATING" || { rm -f "$MIGRATING"; return 1; }
+      echo "$pkg" >> "$MIGRATING" || {
+        rm -f "$MIGRATING"
+        return 1
+      }
     fi
   done
-  mv "$MIGRATING" "$TOUCHED" || { rm -f "$MIGRATING"; return 1; }
+
+  mv "$MIGRATING" "$TOUCHED" || {
+    rm -f "$MIGRATING"
+    return 1
+  }
+
   logf "Migrated ownership record from v2.1"
 }
 
-# Runs before every command. The format marker is written last, so any earlier
-# failure leaves the install unmarked and the next run tries again.
 init_state() {
   [ -f "$FORMAT" ] && return 0
+
   if [ -f "$TOUCHED" ]; then
-    : # touched.txt exists only after a complete write, so it is trustworthy
+    :
   elif [ -f "$DISABLED_FLAG" ]; then
     migrate || return 1
   else
     : > "$TOUCHED" || return 1
   fi
+
   echo "$FORMAT_VERSION" > "$FORMAT" || return 1
   logf "Initialized state format $FORMAT_VERSION"
+
   return 0
 }
 
+# Disable selected packages using one initial and one final snapshot.
 disable_all() {
   if [ ! -f "$SELECTED" ]; then
     log "Run Discover and save a selection first."
     return 1
   fi
-  list_pkgs enabled >/dev/null || {
+
+  if ! load_snapshot; then
     log "Could not read package state. Check that root access is granted."
     return 1
-  }
+  fi
+
   FAIL=0
+  ATTEMPTED=""
+
   for pkg in $(pkg_list); do
-    case "$(pkg_state "$pkg")" in
-      enabled) ;;
-      absent|disabled) continue ;;   # not ours to change, or already disabled
+    case "$(pkg_state_cached "$pkg")" in
+      enabled)
+        ;;
+      absent|disabled)
+        continue
+        ;;
       unknown)
         FAIL=$((FAIL + 1))
         log "FAILED to read state of $pkg"
-        continue ;;
+        continue
+        ;;
     esac
 
-    # Record ownership before the disable. If the command changes the state but
-    # reports failure, or verification cannot run, the record still exists.
+    # Record ownership before changing package state.
     add_touched "$pkg"
+    ATTEMPTED="$ATTEMPTED $pkg"
+
     if pm disable-user --user 0 "$pkg" >/dev/null 2>&1; then
       am force-stop "$pkg" >/dev/null 2>&1
-      if [ "$(pkg_state "$pkg")" = "disabled" ]; then
-        log "disabled $pkg"
-      else
-        FAIL=$((FAIL + 1))
-        log "UNVERIFIED $pkg (recorded, restored on Enable). Tap Disable again."
-      fi
-    else
-      case "$(pkg_state "$pkg")" in
-        disabled)
-          log "disabled $pkg (command reported failure, state verified)" ;;
-        enabled)
-          # Confirmed still enabled: this module did not change it
-          del_touched "$pkg"
-          FAIL=$((FAIL + 1))
-          log "FAILED to disable $pkg" ;;
-        *)
-          # Cannot confirm either way: keep the record so Enable can restore it
-          FAIL=$((FAIL + 1))
-          log "UNVERIFIED $pkg after failed command (kept in record)" ;;
-      esac
     fi
   done
+
+  # No package changes need verification.
+  if [ -z "$ATTEMPTED" ]; then
+    touch "$DISABLED_FLAG"
+
+    if [ "$FAIL" -gt 0 ]; then
+      log "Finished with $FAIL problem(s). Tap Disable again to retry."
+      return 1
+    fi
+
+    log "Google services DISABLED"
+    return 0
+  fi
+
+  # One fresh snapshot verifies the entire batch.
+  if ! load_snapshot; then
+    FAIL=$((FAIL + 1))
+    log "Could not verify package states. Ownership records were preserved."
+  else
+    for pkg in $ATTEMPTED; do
+      case "$(pkg_state_cached "$pkg")" in
+        disabled)
+          log "disabled $pkg"
+          ;;
+        enabled)
+          del_touched "$pkg"
+          FAIL=$((FAIL + 1))
+          log "FAILED to disable $pkg"
+          ;;
+        absent)
+          del_touched "$pkg"
+          logf "dropped $pkg from record (not installed)"
+          ;;
+        unknown)
+          FAIL=$((FAIL + 1))
+          log "UNVERIFIED $pkg (recorded, restored on Enable)"
+          ;;
+      esac
+    done
+  fi
+
   touch "$DISABLED_FLAG"
+
   if [ "$FAIL" -gt 0 ]; then
     log "Finished with $FAIL problem(s). Tap Disable again to retry."
     return 1
   fi
+
   log "Google services DISABLED"
 }
 
+# Enable only packages owned by this module.
+# All candidates are checked against one initial snapshot.
+# All attempted restores are checked against one final snapshot.
 enable_all() {
   FAIL=0
-  for c in $CORE; do restore_one "$c"; done
-  for pkg in $(cat "$TOUCHED" 2>/dev/null); do restore_one "$pkg"; done
+  ATTEMPTED=""
+
+  if ! load_snapshot; then
+    log "Could not read package state. Ownership records were preserved."
+    return 1
+  fi
+
+  for pkg in $CORE $(cat "$TOUCHED" 2>/dev/null); do
+    in_file "$pkg" "$TOUCHED" || continue
+
+    case "$(pkg_state_cached "$pkg")" in
+      enabled)
+        del_touched "$pkg"
+        ;;
+      absent)
+        del_touched "$pkg"
+        logf "dropped $pkg from record (not installed)"
+        ;;
+      unknown)
+        FAIL=$((FAIL + 1))
+        log "FAILED to read state of $pkg (kept in record)"
+        ;;
+      disabled)
+        pm enable --user 0 "$pkg" >/dev/null 2>&1
+        ATTEMPTED="$ATTEMPTED $pkg"
+        ;;
+    esac
+  done
+
+  if [ -n "$ATTEMPTED" ]; then
+    if ! load_snapshot; then
+      FAIL=$((FAIL + 1))
+      log "Could not verify restored packages. Ownership records were preserved."
+    else
+      for pkg in $ATTEMPTED; do
+        case "$(pkg_state_cached "$pkg")" in
+          enabled)
+            del_touched "$pkg"
+            log "enabled $pkg"
+            ;;
+          absent)
+            del_touched "$pkg"
+            logf "dropped $pkg from record (not installed)"
+            ;;
+          *)
+            FAIL=$((FAIL + 1))
+            log "FAILED to enable $pkg (kept in record)"
+            ;;
+        esac
+      done
+    fi
+  fi
+
   if [ "$FAIL" -gt 0 ]; then
     log "Finished with $FAIL failure(s). Tap Enable again to retry."
     return 1
   fi
+
   if [ ! -s "$TOUCHED" ]; then
     rm -f "$DISABLED_FLAG"
     log "Google services ENABLED"
@@ -251,50 +383,85 @@ status() {
     echo "enabled"
     return 0
   fi
-  list_pkgs enabled >/dev/null || { echo "error"; return 1; }
+
+  if ! load_snapshot; then
+    echo "error"
+    return 1
+  fi
+
   for pkg in $(pkg_list); do
-    case "$(pkg_state "$pkg")" in
-      enabled) echo "partial"; return 0 ;;
-      unknown) echo "error"; return 1 ;;
+    case "$(pkg_state_cached "$pkg")" in
+      enabled)
+        echo "partial"
+        return 0
+        ;;
+      unknown)
+        echo "error"
+        return 1
+        ;;
     esac
   done
+
   echo "disabled"
 }
 
 discover() {
   CUR=$(clean "$EXCLUDE" | sort -u)
+
   pm list packages -f 2>/dev/null \
     | sed 's/^package://' \
     | grep -i -E 'google|vending|gmscore' \
     | grep -v -i 'overlay' \
     | sed 's/.*=//' \
     | sort -u \
-    | { if [ -n "$CUR" ]; then grep -v -x -F -e "$CUR"; else cat; fi; }
+    | {
+        if [ -n "$CUR" ]; then
+          grep -v -x -F -e "$CUR"
+        else
+          cat
+        fi
+      }
 }
 
 set_extra() {
   FAIL=0
   NEW=" "
+
   for p in "$@"; do
     case "$p" in
-      ""|*[!a-zA-Z0-9._]*) continue ;;
+      ""|*[!a-zA-Z0-9._]*)
+        continue
+        ;;
     esac
+
     NEW="$NEW$p "
   done
-  # Restore only packages this module disabled that are being dropped
+
+  # Restore packages removed from the selection.
   if [ -s "$TOUCHED" ]; then
     for pkg in $(cat "$TOUCHED"); do
       case "$NEW" in
-        *" $pkg "*) ;;
-        *) restore_one "$pkg" ;;
+        *" $pkg "*)
+          ;;
+        *)
+          restore_one "$pkg"
+          ;;
       esac
     done
   fi
+
   : > "$EXTRA"
-  for p in $NEW; do echo "$p" >> "$EXTRA"; done
+
+  for p in $NEW; do
+    echo "$p" >> "$EXTRA"
+  done
+
   touch "$SELECTED"
   log "Saved $(clean "$EXTRA" | wc -l) package(s)"
-  if [ "$FAIL" -gt 0 ]; then return 1; fi
+
+  if [ "$FAIL" -gt 0 ]; then
+    return 1
+  fi
 }
 
 if ! init_state; then
@@ -307,12 +474,36 @@ if ! init_state; then
 fi
 
 case "$1" in
-  status)        status ;;
-  has_selection) if [ -f "$SELECTED" ]; then echo "yes"; else echo "no"; fi ;;
-  discover)      discover ;;
-  set_extra)     shift; set_extra "$@" ;;
-  off|disable)   disable_all ;;
-  on|enable)     enable_all ;;
-  reapply)       if [ -f "$DISABLED_FLAG" ]; then disable_all; fi ;;
-  *)             echo "usage: $0 {status|has_selection|discover|set_extra PKG...|off|on|reapply}"; exit 1 ;;
+  status)
+    status
+    ;;
+  has_selection)
+    if [ -f "$SELECTED" ]; then
+      echo "yes"
+    else
+      echo "no"
+    fi
+    ;;
+  discover)
+    discover
+    ;;
+  set_extra)
+    shift
+    set_extra "$@"
+    ;;
+  off|disable)
+    disable_all
+    ;;
+  on|enable)
+    enable_all
+    ;;
+  reapply)
+    if [ -f "$DISABLED_FLAG" ]; then
+      disable_all
+    fi
+    ;;
+  *)
+    echo "usage: $0 {status|has_selection|discover|set_extra PKG...|off|on|reapply}"
+    exit 1
+    ;;
 esac
