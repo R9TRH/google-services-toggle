@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Google Services Toggle core logic (v2.2.4)
+# Google Services Toggle core logic (v2.2.5)
 #
 # Ownership model: this module only changes packages IT disabled.
 #   touched.txt  packages this module disabled. Restore and uninstall re-enable only these.
@@ -51,38 +51,39 @@ list_pkgs() {
 }
 
 # Prints one package's state: enabled | disabled | absent | unknown.
-# "absent" is returned only when every query is valid and pm path confirms
-# the package is not installed. Anything inconclusive returns "unknown",
-# which keeps the ownership record.
+#
+# "absent" is returned only when the full installed-package list for user 0
+# was read successfully, is well-formed, and does not contain the package.
+# A failed or malformed command never counts as proof of absence, and a
+# failed "pm path" call is never used as evidence at all.
 pkg_state() {
-  # Enabled list: must succeed and contain package lines. An empty list is
-  # never valid here, since a working device always has enabled packages.
+  # Full installed list. Must succeed and contain package lines, since any
+  # working device has installed packages.
+  ALL=$(pm list packages --user 0 2>/dev/null) || { echo unknown; return; }
+  printf '%s\n' "$ALL" | grep -q '^package:' || { echo unknown; return; }
+
+  # Enabled list. Must succeed and contain package lines.
   ENAB=$(pm list packages -e --user 0 2>/dev/null) || { echo unknown; return; }
   printf '%s\n' "$ENAB" | grep -q '^package:' || { echo unknown; return; }
-  if printf '%s\n' "$ENAB" | sed 's/^package://' | grep -qx -F "$1"; then
-    echo enabled; return
-  fi
 
-  # Disabled list: may legitimately be empty, but any output must be package lines.
+  # Disabled list. May be empty, but any output must be package lines.
   DISAB=$(pm list packages -d --user 0 2>/dev/null) || { echo unknown; return; }
   if [ -n "$DISAB" ] && ! printf '%s\n' "$DISAB" | grep -q '^package:'; then
     echo unknown; return
   fi
+
+  if printf '%s\n' "$ENAB" | sed 's/^package://' | grep -qx -F "$1"; then
+    echo enabled; return
+  fi
   if printf '%s\n' "$DISAB" | sed 's/^package://' | grep -qx -F "$1"; then
     echo disabled; return
   fi
-
-  # Not in either list. Confirm with pm path before calling it absent.
-  PATHOUT=$(pm path --user 0 "$1" 2>/dev/null)
-  PRC=$?
-  if [ "$PRC" -eq 0 ] && printf '%s\n' "$PATHOUT" | grep -q '^package:'; then
-    # Installed, yet in neither list: inconsistent, so do not decide
+  # Installed but in neither state: inconsistent, so do not decide
+  if printf '%s\n' "$ALL" | sed 's/^package://' | grep -qx -F "$1"; then
     echo unknown; return
   fi
-  if [ "$PRC" -ne 0 ] && [ -z "$PATHOUT" ]; then
-    echo absent; return
-  fi
-  echo unknown
+  # Every list was read and validated, and the package is in none of them
+  echo absent
 }
 
 in_file() { [ -f "$2" ] && grep -qx -F "$1" "$2"; }
