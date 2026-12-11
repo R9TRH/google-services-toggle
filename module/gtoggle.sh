@@ -72,37 +72,46 @@ list_pkgs() {
   esac
 }
 
-# Read and validate all three package lists.
-# Variables are updated only after all reads succeed.
+# Clears the snapshot so a failed load can never leave stale data behind.
+clear_snapshot() {
+  SNAP_ALL=""
+  SNAP_ENABLED=""
+  SNAP_DISABLED=""
+}
+
+# Read and validate all three package lists. Snapshot variables change only
+# after every read succeeds. A failed load clears them.
 load_snapshot() {
-  NEW_ALL=$(read_pkgs "--user 0" nonempty) || return 1
-  NEW_ENABLED=$(read_pkgs "-e --user 0" nonempty) || return 1
-  NEW_DISABLED=$(read_pkgs "-d --user 0" empty_ok) || return 1
+  NEW_ALL=$(read_pkgs "--user 0" nonempty) || { clear_snapshot; return 1; }
+  NEW_ENABLED=$(read_pkgs "-e --user 0" nonempty) || { clear_snapshot; return 1; }
+  NEW_DISABLED=$(read_pkgs "-d --user 0" empty_ok) || { clear_snapshot; return 1; }
 
   SNAP_ALL=$NEW_ALL
   SNAP_ENABLED=$NEW_ENABLED
   SNAP_DISABLED=$NEW_DISABLED
-
   return 0
 }
 
-# Determine state using the most recently loaded snapshot.
+# Answers only from a loaded snapshot. With no snapshot it returns "unknown",
+# never "absent". An empty disabled list is valid, so only ALL and ENABLED
+# are required to be present.
 pkg_state_cached() {
+  if [ -z "$SNAP_ALL" ] || [ -z "$SNAP_ENABLED" ]; then
+    echo unknown
+    return
+  fi
   if printf '%s\n' "$SNAP_ENABLED" | grep -qx -F "$1"; then
     echo enabled
     return
   fi
-
   if printf '%s\n' "$SNAP_DISABLED" | grep -qx -F "$1"; then
     echo disabled
     return
   fi
-
   if printf '%s\n' "$SNAP_ALL" | grep -qx -F "$1"; then
     echo unknown
     return
   fi
-
   echo absent
 }
 

@@ -22,3 +22,4 @@ keystore.properties
 # System files
 .DS_Store
 release/
+dist/
