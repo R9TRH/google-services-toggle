@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.0 (stable)
+- Safer on OEM and AOSP-based ROMs. The safe list protects 13 more system, picker, and resource packages.
+- App v2.0: Material 3 Expressive redesign, loading indicator while toggling, system dark mode only. The app makes no network connections.
 ## v2.2.9
 - Adds in-manager update support (`updateJson`).
 - A cached package-state query with no loaded snapshot returns "unknown", never "absent".
@@ -33,3 +36,4 @@
 
 ## v2.1
 - Initial public release.
+
