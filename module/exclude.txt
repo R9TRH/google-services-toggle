@@ -5,7 +5,7 @@
 com.google.android.webview
 com.google.android.trichromelibrary
 
-# Mainline / system components needed for networking, permissions and installs
+# Networking, permissions, installs and telephony (Mainline and system)
 com.google.android.networkstack
 com.google.android.networkstack.tethering
 com.google.android.permissioncontroller
@@ -14,5 +14,22 @@ com.google.android.captiveportallogin
 com.google.android.extservices
 com.google.android.modulemetadata
 com.google.android.cellbroadcastreceiver
+com.google.android.cellbroadcastservice
 com.google.android.ims
 com.google.android.sdksandbox
+com.google.android.multipacprocessor
+com.google.android.appsearch.apk
+com.google.android.providers.media.module
+com.google.mainline.adservices
+
+# File and photo pickers used by other apps
+com.google.android.documentsui
+com.google.android.photopicker
+
+# Resource-only and framework packages
+com.google.android.connectivity.resources
+com.google.android.wifi.resources
+com.google.android.uwb.resources
+com.google.android.safetycenter.resources
+com.google.android.signature
+com.google.android.wifi.dialog
