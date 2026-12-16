@@ -1,8 +1,7 @@
 package com.example.gappstoggle
 
 /**
- * Calls the Google Services Toggle KernelSU module through root.
- * The module is required; if it is missing, status returns a non-zero code.
+ * Runs the Google Services Toggle module script as root through KernelSU.
  */
 object RootShell {
     private const val SCRIPT = "/data/adb/modules/google_services_toggle/gtoggle.sh"

@@ -6,7 +6,7 @@
         android:icon="@drawable/ic_google_g"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.GApps">
 
         <activity
             android:name=".MainActivity"

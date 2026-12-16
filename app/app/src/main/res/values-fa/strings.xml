@@ -2,4 +2,5 @@
 <resources>
     <string name="module_missing">نیازمند ماژول Google Services Toggle در KernelSU است.</string>
     <string name="module_missing_short">ماژول لازم است</string>
+    <string name="working">در حال انجام</string>
 </resources>
