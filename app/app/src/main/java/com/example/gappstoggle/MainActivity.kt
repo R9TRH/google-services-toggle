@@ -48,14 +48,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         Thread {
-            val r = RootShell.run("status")
+            val r = RootShell.run(RootShell.Command.STATUS)
             main.post { render(r) }
         }.start()
     }
 
     private fun render(status: RootShell.Result) {
-        val available = status.code == 0
+        val validStatus = status.out == "enabled" || status.out == "disabled" || status.out == "partial"
+        val available = status.code == 0 && validStatus
         setBusy(false)
+        moduleMissing.setText(
+            if (status.out == "error") R.string.package_state_unavailable else R.string.module_missing
+        )
         moduleMissing.visibility = if (available) View.GONE else View.VISIBLE
         toggle.isEnabled = available
         updating = true
@@ -72,7 +76,7 @@ class MainActivity : AppCompatActivity() {
     private fun setGoogle(enable: Boolean) {
         setBusy(true)
         Thread {
-            val r = RootShell.run(if (enable) "on" else "off")
+            val r = RootShell.run(if (enable) RootShell.Command.ENABLE else RootShell.Command.DISABLE)
             main.post {
                 if (r.code != 0) {
                     Toast.makeText(this@MainActivity, r.out, Toast.LENGTH_LONG).show()

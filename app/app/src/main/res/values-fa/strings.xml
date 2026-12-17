@@ -2,5 +2,7 @@
 <resources>
     <string name="module_missing">نیازمند ماژول Google Services Toggle در KernelSU است.</string>
     <string name="module_missing_short">ماژول لازم است</string>
+    <string name="package_state_unavailable">خواندن وضعیت بسته‌های گوگل ممکن نیست.</string>
+    <string name="package_state_unavailable_short">وضعیت نامشخص</string>
     <string name="working">در حال انجام</string>
 </resources>
