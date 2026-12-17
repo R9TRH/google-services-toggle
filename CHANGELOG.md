@@ -1,12 +1,13 @@
 # Changelog
 
-## v2.3.1 (stable)
-- Rejects failed or malformed installed-package-list reads instead of treating them as an empty package list.
-- Reapplies the saved disabled state after KernelSU Next hot-installs or swaps the module.
-- The companion app and Quick Settings tile validate module status output and show a clear message when package state is unavailable.
-- Companion app v2.1.
+## Major Stable Update
+- All v2.3.0 Changes
+- Fixed critical bug in v2.3.0
+- Added HotInstall mode for KernelSU, so users with supported KernelSU managers no longer need to reboot!
+- Improved app reading stats from module
+- App redesigned, and now indicates a progress indicator while switching status
 
-## v2.3.0 (stable)
+## v2.3.0 (rolled back)
 - Safer on OEM and AOSP-based ROMs. The safe list protects 13 more system, picker, and resource packages.
 - App v2.0: Material 3 Expressive redesign, loading indicator while toggling, system dark mode only. The app makes no network connections.
 ## v2.2.9
