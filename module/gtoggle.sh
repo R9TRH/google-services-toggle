@@ -417,7 +417,17 @@ status() {
 discover() {
   CUR=$(clean "$EXCLUDE" | sort -u)
 
-  pm list packages -f 2>/dev/null \
+  RAW=$(pm list packages -f 2>/dev/null) || {
+    echo "Could not read the installed package list." >&2
+    return 1
+  }
+
+  if [ -n "$RAW" ] && printf '%s\n' "$RAW" | grep -qv -E '^package:.+=([a-zA-Z0-9._]+)$'; then
+    echo "The installed package list had an unexpected format." >&2
+    return 1
+  fi
+
+  printf '%s\n' "$RAW" \
     | sed 's/^package://' \
     | grep -i -E 'google|vending|gmscore' \
     | grep -v -i 'overlay' \
