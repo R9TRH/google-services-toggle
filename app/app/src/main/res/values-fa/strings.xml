@@ -5,4 +5,14 @@
     <string name="package_state_unavailable">خواندن وضعیت بسته‌های گوگل ممکن نیست.</string>
     <string name="package_state_unavailable_short">وضعیت نامشخص</string>
     <string name="working">در حال انجام</string>
+    <string name="block_dialer_channel">غیرفعال کردن اذیتِ اعلان Google Dialer</string>
+    <string name="block_dialer_channel_done">کانال اصلاح شد. برای اعمال راه‌اندازی مجدد کنید.</string>
+    <string name="block_dialer_channel_failed">ناموفق: %1$s</string>
+    <string name="battery_opt_title">غیرفعال کردن بهینه‌سازی باتری</string>
+    <string name="battery_opt_message">به این برنامه اجازه دهید از بهینه‌سازی باتری مستثنا شود تا کاشی تنظیمات سریع به‌درستی کار کند. این مجوز فقط برای تضمین عملکرد بهینهٔ کاشی تنظیمات سریع استفاده می‌شود و برنامه هیچ کاری را در پس‌زمینه اجرا نخواهد کرد.</string>
+    <string name="battery_opt_ok">باشه</string>
+    <string name="battery_opt_never">دیگر نپرس</string>
+    <string name="github_promo_message">این پروژه آزاد و متن‌باز است و همیشه هم خواهد بود. می‌توانید همهٔ کد منبع را بررسی کنید، مشارکت کنید و باگ‌ها را در GitHub گزارش دهید.</string>
+    <string name="github_promo_go">رفتن به GitHub</string>
+    <string name="github_promo_never">دیگر نشان نده</string>
 </resources>
