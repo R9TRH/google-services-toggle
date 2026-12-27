@@ -1,9 +1,0 @@
-com.example.gappstoggle.app-pngs-0 /home/mohammad/Documents/Default Project/app/app/build/generated/res/pngs/release
-com.example.gappstoggle.app-updated_navigation_xml-1 /home/mohammad/Documents/Default Project/app/app/build/generated/updated_navigation_xml/release
-com.example.gappstoggle.app-packageReleaseResources-2 /home/mohammad/Documents/Default Project/app/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
-com.example.gappstoggle.app-packageReleaseResources-3 /home/mohammad/Documents/Default Project/app/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
-com.example.gappstoggle.app-merged-not-compiled-resources-4 /home/mohammad/Documents/Default Project/app/app/build/intermediates/merged-not-compiled-resources/release
-com.example.gappstoggle.app-release-5 /home/mohammad/Documents/Default Project/app/app/build/intermediates/merged_res/release/mergeReleaseResources
-com.example.gappstoggle.app-main-6 /home/mohammad/Documents/Default Project/app/app/src/main/res
-com.example.gappstoggle.app-release-7 /home/mohammad/Documents/Default Project/app/app/src/release/res
-gradleHome-0 /home/mohammad/.gradle

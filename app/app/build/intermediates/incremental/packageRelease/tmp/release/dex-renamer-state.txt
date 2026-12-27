@@ -1,4 +1,0 @@
-#Sun Dec 27 03:31:08 GMT+03:30 2026
-base.0=/home/mohammad/Documents/Default Project/app/app/build/intermediates/dex/release/minifyReleaseWithR8/classes.dex
-path.0=classes.dex
-renamed.0=classes.dex
