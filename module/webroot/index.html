@@ -24,6 +24,8 @@
   #pkgs label { display:flex; align-items:center; gap:8px; padding:6px 0; font-size:13px; word-break:break-all; border-bottom:1px solid rgba(128,128,128,.2); }
   #pkgs input { transform:scale(1.2); flex-shrink:0; }
   .hint { font-size:12px; color:var(--muted); margin:6px 0 10px; line-height:1.6; }
+  footer { text-align:center; margin:20px 0 8px; font-size:12px; }
+  footer a, footer a:visited { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -49,6 +51,9 @@
     <div id="pkgs"></div>
     <button id="btnSave" onclick="saveSelection()" style="display:none" data-i18n="btnSave">Save selection</button>
   </div>
+  <footer>
+    <a href="https://github.com/R9TRH/google-services-toggle/" target="_blank" rel="noopener noreferrer" data-i18n="sourceCode">Source Code</a>
+  </footer>
 </div>
 
 <script>
@@ -65,6 +70,7 @@ let busy = false;
 const STR = {
   en: {
     title: "Google Services Toggle",
+    sourceCode: "Source Code",
     statusLabel: "Google services: ",
     enabled: "ENABLED",
     disabled: "DISABLED",
@@ -88,6 +94,7 @@ const STR = {
   },
   fa: {
     title: "کنترل سرویس‌های گوگل",
+    sourceCode: "کد منبع",
     statusLabel: "سرویس‌های گوگل: ",
     enabled: "فعال",
     disabled: "غیرفعال",
