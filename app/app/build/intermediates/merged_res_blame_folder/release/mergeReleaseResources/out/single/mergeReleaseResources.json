@@ -1,0 +1,18 @@
+[
+    {
+        "merged": "com.example.gappstoggle.app-release-36:/xml_locales_config.xml.flat",
+        "source": "com.example.gappstoggle.app-main-37:/xml/locales_config.xml"
+    },
+    {
+        "merged": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-release-36:/drawable_ic_tile_g.xml.flat",
+        "source": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-main-37:/drawable/ic_tile_g.xml"
+    },
+    {
+        "merged": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-release-36:/drawable_ic_google_g.xml.flat",
+        "source": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-main-37:/drawable/ic_google_g.xml"
+    },
+    {
+        "merged": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-release-36:/layout_activity_main.xml.flat",
+        "source": "/home/mohammad/.gradle/daemon/9.9.4/com.example.gappstoggle.app-main-37:/layout/activity_main.xml"
+    }
+]
